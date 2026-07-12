@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Business Ledger & Financial Command Center</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React and ReactDOM CDNs -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
+
+    <div id="root"></div>
+
+    <script type="text/javascript">
+        const { useState, useEffect } = React;
+
+        function BusinessDashboard() {
+            // --- STATE MANAGEMENT ---
+            const [invoices, setInvoices] = useState([]);
+            const [receipts, setReceipts] = useState([]);
+            const [history, setHistory] = useState([]);
+            const [activeDraft, setActiveDraft] = useState("");
+            const [undoStack, setUndoStack] = useState([]);
+            
+            // NEW FEATURE: CURRENCY CONFIGURATION SWITCH
+            const [currency, setCurrency] = useState("PHP"); // Defaulting to Pesos (PHP) or USD
+
+            // Manual Entry Form States
+            const [manualType, setManualType] = useState("invoice"); 
+            const [formData, setFormData] = useState({ client: "", amount: "", status: "Approaching", days: "0", vendor: "", category: "" });
+
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            }, [invoices, receipts, history, activeDraft, manualType, currency]);
+
+            // --- CORE UTILITIES & LOGIC ---
+            const getSymbol = () => currency === "PHP" ? "₱" : "$";
+
+            const formatValue = (val) => {
+                return `${getSymbol()}${val.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+            };
+            
+            const saveToUndoStack = () => {
+                setUndoStack(prev => [...prev, {
+                    invoices: [...invoices],
+                    receipts: [...receipts],
+                    history: [...history]
+                }]);
+            };
+
+            const handleUndo = () => {
+                if (undoStack.length === 0) return;
+                const previousState = undoStack[undoStack.length - 1];
+                setInvoices(previousState.invoices);
+                setReceipts(previousState.receipts);
+                setHistory(previousState.history);
+                setUndoStack(prev => prev.slice(0, -1));
+            };
+
+            const logTransaction = (action, details) => {
+                const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                setHistory(prev => [{ id: Date.now(), action, details, time: timestamp }, ...prev]);
+            };
+
+            const handleManualSubmit = (e) => {
+                e.preventDefault();
+                saveToUndoStack();
+
+                if (manualType === "invoice") {
+                    const newInvoice = {
+                        id: Date.now(),
+                        client: formData.client || "Generic Client",
+                        amount: parseFloat(formData.amount) || 0,
+                        status: formData.status,
+                        days: parseInt(formData.days) || 0,
+                        currType: currency
+                    };
+                    setInvoices(prev => [newInvoice, ...prev]);
+                    logTransaction("Invoice Created", `${newInvoice.client} - ${formatValue(newInvoice.amount)}`);
+                } else {
+                    const newReceipt = {
+                        id: Date.now(),
+                        vendor: formData.vendor || "Generic Vendor",
+                        amount: parseFloat(formData.amount) || 0,
+                        category: formData.category || "General Expense",
+                        date: new Date().toLocaleDateString(),
+                        currType: currency
+                    };
+                    setReceipts(prev => [newReceipt, ...prev]);
+                    logTransaction("Expense Logged", `${newReceipt.vendor} - ${formatValue(newReceipt.amount)}`);
+                }
+
+                setFormData({ client: "", amount: "", status: "Approaching", days: "0", vendor: "", category: "" });
+            };
+
+            const handleMockDrop = () => {
+                saveToUndoStack();
+                const amt = currency === "PHP" ? 7500.00 : 149.99;
+                const mockReceipt = {
+                    id: Date.now(),
+                    vendor: currency === "PHP" ? "Local Telecom Provider" : "Global Cloud Services",
+                    amount: amt,
+                    category: "Utilities/Sub",
+                    date: new Date().toLocaleDateString(),
+                    currType: currency
+                };
+                setReceipts(prev => [mockReceipt, ...prev]);
+                logTransaction("AI Receipt Scan", `Extracted ${mockReceipt.vendor} - ${formatValue(mockReceipt.amount)}`);
+            };
+
+            const generateReminder = (invoice) => {
+                const draft = invoice.status === "Overdue"
+                    ? `Hi ${invoice.client},\n\nThis is a courtesy reminder regarding loan ledger entry #${invoice.id} (${formatValue(invoice.amount)}) which is currently ${invoice.days} days past due. Please process the balance balance at your earliest convenience.\n\nBest regards,\nOperations.`
+                    : `Hi ${invoice.client},\n\nJust a quick note that loan balance entry #${invoice.id} (${formatValue(invoice.amount)}) is approaching its scheduled deadline in ${invoice.days} days. Thank you!\n\nBest regards,\nOperations.`;
+                setActiveDraft(draft);
+                logTransaction("Reminder Drafted", `Prepared parameters for ${invoice.client}`);
+            };
+
+            const clearAllData = () => {
+                saveToUndoStack();
+                setInvoices([]);
+                setReceipts([]);
+                setActiveDraft("");
+                logTransaction("System Reset", "Cleared active operational matrix parameters.");
+            };
+
+            const clearHistoryOnly = () => {
+                saveToUndoStack();
+                setHistory([]);
+            };
+
+            const toggleCurrency = () => {
+                setCurrency(prev => prev === "PHP" ? "USD" : "PHP");
+            };
+
+            // Totals metrics
+            const totalInvoiced = invoices.reduce((sum, inv) => inv.status !== "Paid" ? sum + inv.amount : sum, 0);
+            const totalExpenses = receipts.reduce((sum, rec) => sum + rec.amount, 0);
+            const netCashFlow = totalInvoiced - totalExpenses;
+
+            return React.createElement('div', { className: "p-4 md:p-8 max-w-7xl mx-auto" }, [
+                // HEADER SECTION WITH TOGGLE
+                React.createElement('header', { className: "flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 border-b border-slate-800 pb-6" }, [
+                    React.createElement('div', {}, [
+                        React.createElement('h1', { className: "text-3xl font-extrabold tracking-tight text-white flex items-center gap-2" }, [
+                            "Daily Business Ledger",
+                            React.createElement('span', { className: "text-xs bg-emerald-500/10 text-emerald-400 font-normal px-2 py-1 rounded-md border border-emerald-500/20" }, "Daily Check Active")
+                        ]),
+                        React.createElement('p', { className: "text-slate-400 text-sm mt-1" }, "Real-time ledger processing, expense catching, and tracking management.")
+                    ]),
+                    // SYSTEM UTILITY CONTROLS WITH NEW CURRENCY SELECTOR
+                    React.createElement('div', { className: "flex flex-wrap items-center gap-3" }, [
+                        React.createElement('div', { className: "flex bg-slate-900 border border-slate-700/60 p-1 rounded-lg text-xs font-bold" }, [
+                            React.createElement('button', {
+                                onClick: () => setCurrency("PHP"),
+                                className: `px-3 py-1.5 rounded-md transition ${currency === "PHP" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-slate-200"}`
+                            }, "₱ PHP"),
+                            React.createElement('button', {
+                                onClick: () => setCurrency("USD"),
+                                className: `px-3 py-1.5 rounded-md transition ${currency === "USD" ? "bg-blue-600 text-white" : "text-slate-400 hover:text-slate-200"}`
+                            }, "$ USD")
+                        ]),
+                        undoStack.length > 0 && React.createElement('button', {
+                            onClick: handleUndo,
+                            className: "bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 text-xs px-3 py-2 rounded-lg border border-amber-500/30 font-medium transition"
+                        }, "↩ Undo Action"),
+                        React.createElement('button', {
+                            onClick: clearAllData,
+                            disabled: invoices.length === 0 && receipts.length === 0,
+                            className: "bg-rose-600/10 hover:bg-rose-600/20 disabled:opacity-40 disabled:pointer-events-none text-rose-400 text-xs px-3 py-2 rounded-lg border border-rose-500/20 font-medium transition"
+                        }, "Clear All Workspace")
+                    ])
+                ]),
+
+                // DYNAMIC FINANCIAL METRIC CARDS
+                React.createElement('div', { className: "grid grid-cols-1 md:grid-cols-3 gap-6 mb-8" }, [
+                    React.createElement('div', { className: "bg-slate-800/50 border border-slate-700/50 rounded-xl p-6 shadow-xl" }, [
+                        React.createElement('span', { className: "text-xs text-slate-400 font-semibold uppercase tracking-wider block" }, "Pending Receivables"),
+                        React.createElement('div', { className: "text-3xl font-bold mt-2 text-emerald-400" }, formatValue(totalInvoiced))
+                    ]),
+                    React.createElement('div', { className: "bg-slate-800/50 border border-slate-700/50 rounded-xl p-6 shadow-xl" }, [
+                        React.createElement('span', { className: "text-xs text-slate-400 font-semibold uppercase tracking-wider block" }, "Logged Day Expenses"),
+                        React.createElement('div', { className: "text-3xl font-bold mt-2 text-rose-400" }, formatValue(totalExpenses))
+                    ]),
+                    React.createElement('div', { className: "bg-slate-800/50 border border-slate-700/50 rounded-xl p-6 shadow-xl" }, [
+                        React.createElement('span', { className: "text-xs text-slate-400 font-semibold uppercase tracking-wider block" }, "Net Operational Runway"),
+                        React.createElement('div', { className: `text-3xl font-bold mt-2 ${netCashFlow >= 0 ? 'text-emerald-400' : 'text-rose-500'}` }, formatValue(netCashFlow))
+                    ])
+                ]),
+
+                // LAYOUT WORKSPACE GRID
+                React.createElement('div', { className: "grid grid-cols-1 lg:grid-cols-3 gap-8" }, [
+                    
+                    // LEFT COLUMN - FORMS & LOGS
+                    React.createElement('div', { className: "space-y-8 lg:col-span-1" }, [
+                        
+                        // QUICK MANUAL ENTRY
+                        React.createElement('div', { className: "bg-slate-800/40 border border-slate-700/60 rounded-xl p-6" }, [
+                            React.createElement('h2', { className: "text-md font-bold text-white mb-4 flex items-center gap-2" }, "➕ Quick Manual Entry"),
+                            React.createElement('div', { className: "flex bg-slate-900 p-1 rounded-lg mb-4 text-xs font-semibold" }, [
+                                React.createElement('button', {
+                                    type: "button",
+                                    onClick: () => setManualType("invoice"),
+                                    className: `flex-1 py-1.5 rounded-md text-center transition ${manualType === "invoice" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-200"}`
+                                }, "Invoice (Income)"),
+                                React.createElement('button', {
+                                    type: "button",
+                                    onClick: () => setManualType("receipt"),
+                                    className: `flex-1 py-1.5 rounded-md text-center transition ${manualType === "receipt" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-200"}`
+                                }, "Receipt (Expense)")
+                            ]),
+                            React.createElement('form', { onSubmit: handleManualSubmit, className: "space-y-3 text-xs" }, [
+                                manualType === "invoice" ? [
+                                    React.createElement('div', {}, [
+                                        React.createElement('label', { className: "block text-slate-400 mb-1" }, "Client Identity Name"),
+                                        React.createElement('input', { type: "text", required: true, value: formData.client, onChange: e => setFormData({...formData, client: e.target.value}), className: "w-full bg-slate-900 border border-slate-700 rounded p-2 text-white focus:outline-none focus:border-blue-500" })
+                                    ]),
+                                    React.createElement('div', { className: "grid grid-cols-2 gap-2" }, [
+                                        React.createElement('div', {}, [
+                                            React.createElement('label', { className: "block text-slate-400 mb-1" }, "Status State"),
+                                            React.createElement('select', { value: formData.status, onChange: e => setFormData({...formData, status: e.target.value}), className: "w-full bg-slate-900 border border-slate-700 rounded p-2 text-white focus:outline-none" }, [
+                                                React.createElement('option', { value: "Approaching" }, "Approaching"),
+                                                React.createElement('option', { value: "Overdue" }, "Overdue")
+                                            ])
+                                        ]),
+                                        React.createElement('div', {}, [
+                                            React.createElement('label', { className: "block text-slate-400 mb-1" }, "Days Context"),
+                                            React.createElement('input', { type: "number", value: formData.days, onChange: e => setFormData({...formData, days: e.target.value}), className: "w-full bg-slate-900 border border-slate-700 rounded p-2 text-white focus:outline-none" })
+                                        ])
+                                    ])
+                                ] : [
+                                    React.createElement('div', {}, [
+                                        React.createElement('label', { className: "block text-slate-400 mb-1" }, "Vendor / Merchant"),
+                                        React.createElement('input', { type: "text", required: true, value: formData.vendor, onChange: e => setFormData({...formData, vendor: e.target.value}), className: "w-full bg-slate-900 border border-slate-700 rounded p-2 text-white focus:outline-none focus:border-rose-500" })
+                                    ]),
+                                    React.createElement('div', {}, [
+                                        React.createElement('label', { className: "block text-slate-400 mb-1" }, "Accounting Category"),
+                                        React.createElement('input', { type: "text", placeholder: "e.g., Office, Rent, Logistics", value: formData.category, onChange: e => setFormData({...formData, category: e.target.value}), className: "w-full bg-slate-900 border border-slate-700 rounded p-2 text-white focus:outline-none" })
+                                    ])
+                                ],
+                                React.createElement('div', {}, [
+                                    React.createElement('label', { className: "block text-slate-400 mb-1" }, `Total Amount (${getSymbol()})`),
+                                    React.createElement('input', { type: "number", step: "0.01", required: true, value: formData.amount, onChange: e => setFormData({...formData, amount: e.target.value}), className: "w-full bg-slate-900 border border-slate-700 rounded p-2 text-white focus:outline-none" })
+                                ]),
+                                React.createElement('button', { type: "submit", className: "w-full bg-slate-700 hover:bg-slate-600 text-white font-bold p-2.5 rounded transition mt-2" }, "Commit Record to Ledger")
+                            ])
+                        ]),
+
+                        // SESSION AUDIT HISTORY
+                        React.createElement('div', { className: "bg-slate-800/40 border border-slate-700/60 rounded-xl p-6" }, [
+                            React.createElement('div', { className: "flex justify-between items-center mb-4" }, [
+                                React.createElement('h2', { className: "text-md font-bold text-white flex items-center gap-2" }, "📋 Session Audit History"),
+                                history.length > 0 && React.createElement('button', {
+                                    onClick: clearHistoryOnly,
+                                    className: "text-[10px] text-slate-500 hover:text-slate-400 underline uppercase tracking-wider"
+                                }, "Clear History Logs")
+                            ]),
+                            React.createElement('div', { className: "space-y-2 max-h-[220px] overflow-y-auto pr-1 text-xs" }, 
+                                history.length === 0 
+                                ? React.createElement('div', { className: "text-slate-500 italic py-4 text-center" }, "No system modifications logged in this operational frame.")
+                                : history.map(item => React.createElement('div', { key: item.id, className: "bg-slate-900/60 p-2.5 rounded border border-slate-800 flex justify-between items-start gap-2" }, [
+                                    React.createElement('div', {}, [
+                                        React.createElement('span', { className: "font-semibold text-slate-300 block text-[11px]" }, item.action),
+                                        React.createElement('span', { className: "text-slate-400 font-mono text-[10px]" }, item.details)
+                                    ]),
+                                    React.createElement('span', { className: "text-slate-600 font-mono text-[10px] whitespace-nowrap" }, item.time)
+                                  ]))
+                            )
+                        ])
+                    ]),
+
+                    // RIGHT COLUMN - ACTIVE TABLES & WORKING SECTIONS
+                    React.createElement('div', { className: "space-y-8 lg:col-span-2" }, [
+                        
+                        // OUTSTANDING CLAIMS MATRIX
+                        React.createElement('div', { className: "bg-slate-800/40 border border-slate-700/60 rounded-xl p-6" }, [
+                            React.createElement('h2', { className: "text-lg font-bold text-white mb-4" }, "🎯 Outstanding Claims Matrix"),
+                            React.createElement('div', { className: "overflow-x-auto text-xs" }, 
+                                invoices.length === 0 
+                                ? React.createElement('div', { className: "text-center text-slate-500 py-12 border border-dashed border-slate-800 rounded-lg" }, "No active client profiles or invoices currently assigned in this workspace.")
+                                : React.createElement('table', { className: "w-full text-left border-collapse" }, [
+                                    React.createElement('thead', {}, React.createElement('tr', { className: "text-slate-400 border-b border-slate-800 font-semibold" }, [
+                                        React.createElement('th', { className: "pb-3" }, "Client Workspace"),
+                                        React.createElement('th', { className: "pb-3" }, "Amount"),
+                                        React.createElement('th', { className: "pb-3" }, "Status Threshold"),
+                                        React.createElement('th', { className: "pb-3 text-right" }, "Operational Action")
+                                    ])),
+                                    React.createElement('tbody', {}, invoices.map(inv => React.createElement('tr', { key: inv.id, className: "border-b border-slate-800/50 hover:bg-slate-800/20" }, [
+                                        React.createElement('td', { className: "py-3 font-medium text-white" }, inv.client),
+                                        React.createElement('td', { className: "py-3 font-mono font-bold text-slate-300" }, formatValue(inv.amount)),
+                                        React.createElement('td', { className: "py-3" }, 
+                                            React.createElement('span', { className: `px-2 py-0.5 rounded-full text-[10px] font-bold ${inv.status === 'Overdue' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'}` }, 
+                                                `${inv.status} (${inv.days}d)`
+                                            )
+                                        ),
+                                        React.createElement('td', { className: "py-3 text-right" }, 
+                                            React.createElement('button', {
+                                                onClick: () => generateReminder(inv),
+                                                className: "bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 px-2 py-1 rounded border border-blue-500/20 transition text-[11px]"
+                                            }, "Draft Communication")
+                                        )
+                                    ])))
+                                  ])
+                            )
+                        ]),
+
+                        // DYNAMIC AI ASSISTANT / TEXT DRAFTS
+                        activeDraft && React.createElement('div', { className: "bg-gradient-to-r from-blue-900/20 to-indigo-900/20 border border-blue-500/30 p-6 rounded-xl shadow-inner shadow-blue-500/5" }, [
+                            React.createElement('h3', { className: "text-xs font-bold text-blue-400 uppercase tracking-widest mb-2" }, "🤖 Draft Notice Output"),
+                            React.createElement('textarea', {
+                                className: "w-full p-4 bg-slate-950 border border-slate-800 rounded-lg text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500 h-32 leading-relaxed resize-none",
+                                value: activeDraft,
+                                onChange: (e) => setActiveDraft(e.target.value)
+                            }),
+                            React.createElement('div', { className: "flex justify-end gap-2 mt-3" }, [
+                                React.createElement('button', {
+                                    onClick: () => {
+                                        navigator.clipboard.writeText(activeDraft);
+                                        logTransaction("Export Action", "Copied text notification parameters to device clipboard.");
+                                    },
+                                    className: "bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-4 py-2 rounded-lg transition"
+                                }, "Copy Parameters to Clipboard")
+                            ])
+                        ]),
+
+                        // EXPENSE INTERCEPTOR ZONE
+                        React.createElement('div', { className: "grid grid-cols-1 md:grid-cols-3 gap-6" }, [
+                            React.createElement('div', { className: "md:col-span-1 bg-slate-800/40 border border-slate-700/60 rounded-xl p-6 flex flex-col justify-between" }, [
+                                React.createElement('div', {}, [
+                                    React.createElement('h2', { className: "text-md font-bold text-white mb-2" }, "📸 Instant AI Intercept"),
+                                    React.createElement('p', { className: "text-slate-400 text-[11px] mb-4" }, "Drop your receipt file structures down here for machine analysis extraction.")
+                                ]),
+                                React.createElement('div', {
+                                    onClick: handleMockDrop,
+                                    className: "border border-dashed border-slate-700 hover:border-slate-500 rounded-lg p-6 text-center cursor-pointer bg-slate-900/40 hover:bg-slate-900/80 transition group py-10"
+                                }, [
+                                    React.createElement('div', { className: "text-slate-500 group-hover:text-slate-300 text-xs font-semibold" }, "Drop Receipt File Here"),
+                                    React.createElement('span', { className: "text-[10px] text-slate-600 block mt-1" }, "(Or click to inject mock scan)")
+                                ])
+                            ]),
+
+                            React.createElement('div', { className: "md:col-span-2 bg-slate-800/40 border border-slate-700/60 rounded-xl p-6" }, [
+                                React.createElement('h2', { className: "text-md font-bold text-white mb-4" }, "📉 System Intercepted Expenses"),
+                                React.createElement('div', { className: "space-y-2 max-h-[180px] overflow-y-auto text-xs" }, 
+                                    receipts.length === 0
+                                    ? React.createElement('div', { className: "text-slate-500 italic py-8 text-center" }, "No transactional leaks detected or imported today.")
+                                    : receipts.map(rec => React.createElement('div', { key: rec.id, className: "bg-slate-900/80 p-3 rounded border border-slate-800/80 flex justify-between items-center" }, [
+                                        React.createElement('div', {}, [
+                                            React.createElement('span', { className: "font-semibold text-white block" }, rec.vendor),
+                                            React.createElement('span', { className: "text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded" }, rec.category)
+                                        ]),
+                                        React.createElement('div', { className: "text-right" }, [
+                                            React.createElement('span', { className: "font-mono font-bold text-rose-400 block" }, `-${formatValue(rec.amount)}`),
+                                            React.createElement('span', { className: "text-[10px] text-slate-500 font-mono" }, rec.date)
+                                        ])
+                                      ]))
+                                )
+                            ])
+                        ])
+
+                    ])
+                ])
+            ]);
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(React.createElement(BusinessDashboard));
+    </script>
+</body>
+</html>
